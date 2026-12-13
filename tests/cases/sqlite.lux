@@ -233,3 +233,17 @@ get endpoint("/caught_in_tx"):
     await sqlite.rollback()
     List<Json> ok = await sqlite.query("select 1 as one")
     return { "caught": caught, "after": after, "then": ok[0]["one"] }
+
+# ── Many awaits in one transaction ───────────────────────────────────────────
+# Each exec inside begin() completes without suspending. Task::await_suspend used
+# to start it with handle.resume(), nesting one stack frame per await: ~13000 of
+# them overflowed the stack (segfault). With symmetric transfer the depth stays flat.
+get endpoint("/many_in_tx"):
+    await sqlite.exec("drop table if exists many")
+    await sqlite.exec("create table many(n integer)")
+    await sqlite.begin()
+    for int i in range(0, 30000):
+        await sqlite.exec("insert into many(n) values(?)", i)
+    await sqlite.commit()
+    List<Json> r = await sqlite.query("select count(*) as n from many")
+    return { "n": r[0]["n"] }

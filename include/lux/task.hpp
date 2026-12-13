@@ -94,10 +94,15 @@ struct Task {
     // ── Awaiter interface (for co_await Task<T> inside another coroutine) ────
     bool await_ready() const noexcept { return false; }
 
-    void await_suspend(std::coroutine_handle<> outer) noexcept {
-        // Store the outer coroutine as our continuation; FinalAwaitable resumes it
+    std::coroutine_handle<> await_suspend(std::coroutine_handle<> outer) noexcept {
+        // Store the outer coroutine as our continuation; FinalAwaitable resumes it.
+        // Start the inner task by symmetric transfer, not handle.resume(): an inner
+        // task that completes without suspending (an inline sqlite write inside a
+        // transaction) would otherwise resume `outer` from inside this frame, and a
+        // loop of such awaits (drive_vm) nests one frame per iteration until the
+        // stack overflows.
         handle.promise().continuation = outer;
-        handle.resume(); // start the inner task
+        return handle;
     }
 
     T await_resume() {
@@ -171,9 +176,9 @@ struct Task<void> {
     bool done() const { return handle && handle.done(); }
 
     bool await_ready() const noexcept { return false; }
-    void await_suspend(std::coroutine_handle<> outer) noexcept {
+    std::coroutine_handle<> await_suspend(std::coroutine_handle<> outer) noexcept {
         handle.promise().continuation = outer;
-        handle.resume();
+        return handle;   // symmetric transfer: see Task<T>::await_suspend
     }
     void await_resume() {
         if (handle.promise().exception) std::rethrow_exception(handle.promise().exception);

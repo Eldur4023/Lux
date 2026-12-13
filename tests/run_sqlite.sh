@@ -126,6 +126,8 @@ check "a rollback does not take other requests' inserts with it" GET /iso_count 
 
 check "rows[0] of a failed query reports the query's error" GET /bad_index 500 'no such table'
 
+check "30000 awaits in one transaction do not overflow the stack" GET /many_in_tx 200 '"n":30000'
+
 kill -0 "$SRV" 2>/dev/null && ok "the server is still alive" \
                            || fail "the server is still alive" "alive" "dead"
 
